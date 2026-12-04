@@ -1,3 +1,4 @@
+import type { ArmBuildAttributes } from "./armBuildAttributes.js";
 import type { AnalysisDatabaseEngine } from "./analysisDatabase.js";
 import type { DolHeader } from "./gamecubeDol.js";
 import type {
@@ -140,6 +141,20 @@ export type HeaderArchitecture = Exclude<
   (typeof HEADER_ARCHITECTURE_EXCLUSIONS)[number]
 >;
 
+/**
+ * ARM ELF header facts and the `.ARM.attributes` declarations that select a
+ * profile lane. Recognition does not establish profile support.
+ */
+export interface ArmElfMetadata extends ElfFamilyMetadata {
+  /** Undefined until inspected. */
+  readonly attributes?: ArmElfAttributesObservation;
+}
+
+/** Inspected file-scope attributes, an inspected absence, or why they stay unknown. */
+export type ArmElfAttributesObservation =
+  | { readonly status: "declared"; readonly declarations: ArmBuildAttributes }
+  | { readonly status: "absent" }
+  | { readonly status: "unavailable"; readonly reason: string };
 /** Typed declaration-inspection limitation; consumers switch on `kind`, never prose. */
 export type MipsElfLimitation =
   | {
@@ -363,6 +378,15 @@ export type BinaryTarget =
   | (BinaryTargetIdentity & {
       readonly kind: "executable";
       readonly format: "elf";
+      readonly architecture: "arm";
+      readonly availableArchitectures: readonly "arm"[];
+      readonly arm: ArmElfMetadata;
+      readonly executableRole?: never;
+      readonly managed?: never;
+    })
+  | (BinaryTargetIdentity & {
+      readonly kind: "executable";
+      readonly format: "elf";
       readonly architecture: "riscv";
       readonly availableArchitectures: readonly "riscv"[];
       readonly riscv: RiscvElfMetadata;
@@ -405,7 +429,19 @@ export type BinaryTarget =
       readonly managed?: never;
     })
   | (ExecutableTarget & {
-      readonly format: "mach-o" | "elf" | "dos-mz" | "dos-com";
+      readonly format: "mach-o" | "dos-mz" | "dos-com";
+      readonly universalSlice?: never;
+      readonly executableRole?: never;
+      readonly managed?: never;
+    })
+  | (BinaryTargetIdentity & {
+      readonly kind: "executable";
+      readonly format: "elf";
+      readonly architecture: Exclude<HeaderArchitecture, "arm">;
+      readonly availableArchitectures: readonly Exclude<
+        HeaderArchitecture,
+        "arm"
+      >[];
       readonly universalSlice?: never;
       readonly executableRole?: never;
       readonly managed?: never;
