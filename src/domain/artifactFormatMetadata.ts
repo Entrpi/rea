@@ -39,6 +39,7 @@ import {
   dfuSeElementMetadataSchema,
   dfuSeMetadataSchema,
   espFlashImageMetadataSchema,
+  esp8266ImageMetadataSchema,
   espFlashPartitionMetadataSchema,
   espImageMetadataSchema,
   espImageSegmentMetadataSchema,
@@ -162,6 +163,7 @@ export const artifactFormatMetadataSchema = z.discriminatedUnion("kind", [
   mcubootMetadataSchema,
   mcubootEntryMetadataSchema,
   qualcommMbnMetadataSchema,
+  esp8266ImageMetadataSchema,
   androidBootImageMetadataSchema,
   androidBootImageEntryMetadataSchema,
   androidDtboMetadataSchema,
@@ -358,6 +360,8 @@ const declarationsByKind: {
     }),
   },
   "esp-image":
+    "Its fields come from the image's own bytes, which content comparison covers.",
+  "esp8266-image":
     "Its fields come from the image's own bytes, which content comparison covers.",
   /**
    * What a segment header declares: where its bytes load and how many there
