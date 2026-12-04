@@ -33,6 +33,7 @@ import {
   ghidraRiscvLanguageOverride,
   ghidraRiscvProfileParameters,
 } from "./GhidraRiscvProfile.js";
+import { ghidraXtensaProfileParameters } from "./GhidraXtensaProfile.js";
 import {
   ghidraPowerPcLanguage,
   ghidraPowerPcProfileParameters,
@@ -405,6 +406,7 @@ export const resolveGhidraAnalysisProfile = async (
         ...ghidraMipsProfileParameters(target, languageOverride),
         ...ghidraRiscvProfileParameters(target),
         ...ghidraArmProfileParameters(target, languageOverride),
+        ...ghidraXtensaProfileParameters(target),
         ...ghidraPowerPcProfileParameters(target),
         ...(pspExtension?.ok === true
           ? {
