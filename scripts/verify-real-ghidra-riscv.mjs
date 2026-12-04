@@ -26,7 +26,9 @@ import {
   assertRiscvCallSites,
   assertRiscvCaller,
   assertRiscvStorage,
+  assertRiscvTerminalCall,
   inspectRiscvCallSites,
+  inspectRiscvFarCalls,
 } from "../tests/conformance/ghidra/riscv-checks.mjs";
 import {
   mcpTextValue,
@@ -353,6 +355,7 @@ try {
 
   const callSites = [];
   const typed = [];
+  let farCalls;
   for (const variant of ["soft", "single"]) {
     const fixture = await buildRiscvFixture(workspace, 32, {
       variant,
@@ -365,7 +368,21 @@ try {
       execOwned,
     );
     assertRiscvCallSites(abi, sites.calls);
-    callSites.push({ abi, fixture: fixture.path, ...sites });
+    if (variant === "soft") {
+      // -mno-relax keeps the call to the no-return function as one auipc+jalr pair.
+      const { calls } = await inspectRiscvFarCalls(fixture.path, execOwned);
+      assert.deepEqual(
+        calls.map((value) => BigInt(value.target)),
+        [BigInt(fixture.symbols.rea_riscv_stop)],
+      );
+      farCalls = { fixture: fixture.path, calls };
+    }
+    callSites.push({
+      abi,
+      fixture: fixture.path,
+      ...sites,
+      ...(variant === "soft" ? { far_calls: farCalls.calls } : {}),
+    });
     typed.push(fixture);
   }
   const fixtures = [
@@ -572,6 +589,7 @@ try {
       assert.match(floatCode, /\bdouble\b/u);
     }
     let storage;
+    let noReturn;
     if (abi) {
       const boundaries = {};
       for (const name of Object.keys(abi.functions))
@@ -589,6 +607,37 @@ try {
         assertRiscvCaller(abiName, name, caller.pseudocode, fixture.symbols, {
           stripped,
         });
+      }
+      // Only DWARF declares rea_riscv_stop no-return, so the stripped build has no flag to apply.
+      if (fixture.path === farCalls.fixture) {
+        const [far] = farCalls.calls;
+        const instruction = await call("inspect_native_instruction", {
+          address: far.jalr,
+        });
+        const stopCaller = functionDossierSchema.parse(
+          await call("analyze_function", {
+            procedure: fixture.symbols.rea_riscv_stop_caller,
+            detail: "complete",
+          }),
+        );
+        assertRiscvTerminalCall({
+          call: far,
+          callee: {
+            name: "rea_riscv_stop",
+            address: fixture.symbols.rea_riscv_stop,
+          },
+          instruction,
+          dossier: stopCaller,
+        });
+        noReturn = {
+          call: far,
+          listing_flow: instruction.flow.classification_evidence.map(
+            ({ value }) => value,
+          ),
+          limitations: stopCaller.limitations.filter((value) =>
+            value.includes("rea_riscv_stop"),
+          ),
+        };
       }
       storage = {
         abi: abiName,
@@ -838,6 +887,7 @@ try {
             abi: storage,
             prototype_outcome: outcomes.map((match) => match[0]),
           }),
+      ...(noReturn === undefined ? {} : { no_return: noReturn }),
       cli: true,
       stdio_mcp: true,
       snapshot_replay: true,
@@ -1372,6 +1422,9 @@ try {
         command: sites.command,
         version: sites.version,
         calls: sites.calls.map((value) => `${value.caller}:${value.target}`),
+        ...(sites.far_calls === undefined
+          ? {}
+          : { far_calls: sites.far_calls }),
       },
     });
 } catch (cause) {
