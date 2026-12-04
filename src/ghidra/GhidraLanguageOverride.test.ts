@@ -216,12 +216,35 @@ describe("Ghidra language catalog", () => {
       installDir,
       new ArtifactResourceScope(),
     );
+    // Both entries come from one file and carry its path and digest.
+    const source = {
+      ldefsPath: join(
+        installDir,
+        "Ghidra/Processors/x86/data/languages/x86.ldefs",
+      ),
+      ldefsSha256: createHash("sha256").update(X86_LDEFS).digest("hex"),
+    };
     expect(catalog.definitions).toEqual([
       {
+        ...source,
         id: "x86:LE:32:default",
-        compilerSpecIds: ["windows", "gcc", "borlandcpp"],
+        size: 32,
+        slaFile: null,
+        processorSpec: null,
+        compilers: [
+          { id: "windows", spec: "x86win.cspec" },
+          { id: "gcc", spec: "x86gcc.cspec" },
+          { id: "borlandcpp", spec: "x86borland.cspec" },
+        ],
       },
-      { id: "x86:LE:16:Real Mode", compilerSpecIds: ["default"] },
+      {
+        ...source,
+        id: "x86:LE:16:Real Mode",
+        size: 16,
+        slaFile: null,
+        processorSpec: null,
+        compilers: [{ id: "default", spec: "x86-16.cspec" }],
+      },
     ]);
     expect(
       await readGhidraLanguageCatalog(

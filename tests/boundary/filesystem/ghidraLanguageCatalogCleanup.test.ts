@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
@@ -11,6 +11,7 @@ import { projectAnalysisError } from "../../../src/domain/analysisErrorProjectio
 import { ghidraFileDialect } from "../../../src/ghidra/GhidraFileArtifacts.js";
 import { classifyProviderFailure } from "../../../src/providers/classifyProviderFailure.js";
 import { readGhidraLanguageCatalog } from "../../../src/ghidra/GhidraLanguageCatalog.js";
+import { catalogLanguage } from "../../fixtures/ghidraLanguageCatalog.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { phaseArrival, phaseGate } from "../../support/lifecycleHarness.js";
 
@@ -128,16 +129,26 @@ const control = (name: string, overrides: Partial<FileControl> = {}) => {
   return value;
 };
 
+const definition = (name: string): string =>
+  `<language_definitions><language id="${name}:LE:32:default"/></language_definitions>`;
+const definitionPath = (root: string, name: string): string =>
+  join(root, "Ghidra/Processors", name, "data/languages", `${name}.ldefs`);
+
 const installation = async (name: string): Promise<string> => {
   const root = await createTestTempDirectory("rea-ghidra-ldefs-cleanup-");
-  const languages = join(root, "Ghidra/Processors", name, "data/languages");
-  await mkdir(languages, { recursive: true });
-  await writeFile(
-    join(languages, `${name}.ldefs`),
-    `<language_definitions><language id="${name}:LE:32:default"/></language_definitions>`,
-  );
+  await mkdir(dirname(definitionPath(root, name)), { recursive: true });
+  await writeFile(definitionPath(root, name), definition(name));
   return root;
 };
+
+/** The catalog entries that `installation(name)` wrote under `root`. */
+const catalogOf = (root: string, name: string) => [
+  catalogLanguage(
+    `${name}:LE:32:default`,
+    definitionPath(root, name),
+    definition(name),
+  ),
+];
 
 const scopes: ArtifactResourceScope[] = [];
 const scope = (): ArtifactResourceScope => {
@@ -275,9 +286,7 @@ it("blocks nonempty and empty reads until the caller scope releases the same des
 
   retained.closeFails = false;
   const catalog = await readGhidraLanguageCatalog(nextRoot, resources);
-  expect(catalog.definitions).toEqual([
-    { id: "x86:LE:32:default", compilerSpecIds: [] },
-  ]);
+  expect(catalog.definitions).toEqual(catalogOf(nextRoot, "x86"));
   expect(retained.closeCalls).toBe(4);
   expect(next.opens).toBe(1);
   expect(resources.hasPending).toBe(false);
@@ -289,13 +298,9 @@ it("keeps one scope's retained close out of another scope", async () => {
   await expect(
     readGhidraLanguageCatalog(await installation("isolated"), failed),
   ).rejects.toBeInstanceOf(ArtifactReaderFailure);
-  const catalog = await readGhidraLanguageCatalog(
-    await installation("x86"),
-    scope(),
-  );
-  expect(catalog.definitions).toEqual([
-    { id: "x86:LE:32:default", compilerSpecIds: [] },
-  ]);
+  const x86 = await installation("x86");
+  const catalog = await readGhidraLanguageCatalog(x86, scope());
+  expect(catalog.definitions).toEqual(catalogOf(x86, "x86"));
   expect(failed.hasPending).toBe(true);
 });
 
@@ -406,13 +411,9 @@ it("merges sibling cleanup observations and leases across concurrent definition 
 
   first.closeFails = false;
   second.closeFails = false;
-  const recovered = await readGhidraLanguageCatalog(
-    await installation("x86"),
-    resources,
-  );
-  expect(recovered.definitions).toEqual([
-    { id: "x86:LE:32:default", compilerSpecIds: [] },
-  ]);
+  const x86 = await installation("x86");
+  const recovered = await readGhidraLanguageCatalog(x86, resources);
+  expect(recovered.definitions).toEqual(catalogOf(x86, "x86"));
   expect(first.closeCalls).toBe(2);
   expect(second.closeCalls).toBe(2);
   expect(resources.hasPending).toBe(false);

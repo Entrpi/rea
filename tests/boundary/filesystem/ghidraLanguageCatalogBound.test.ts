@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { ArtifactResourceScope } from "../../../src/resources/ArtifactResourceScope.js";
 import { readGhidraLanguageCatalog } from "../../../src/ghidra/GhidraLanguageCatalog.js";
+import { catalogLanguage } from "../../fixtures/ghidraLanguageCatalog.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 const LIMIT = 4 * 1024 * 1024;
@@ -56,12 +57,20 @@ it("reads an exact-limit definition while skipping its oversized sibling with bo
   };
   const oversizedPath = join(directory, OVERSIZED);
   await writeFile(oversizedPath, definition("huge", LIMIT + 64 * 1024));
-  await writeFile(join(directory, "edge.ldefs"), definition("edge", LIMIT));
+  const edge = definition("edge", LIMIT);
+  await writeFile(join(directory, "edge.ldefs"), edge);
 
   expect(
     await readGhidraLanguageCatalog(root, new ArtifactResourceScope()),
   ).toEqual({
-    definitions: [{ id: "edge:LE:32:default", compilerSpecIds: [] }],
+    // The digest covers every byte up to the limit, padding included.
+    definitions: [
+      catalogLanguage(
+        "edge:LE:32:default",
+        join(directory, "edge.ldefs"),
+        edge,
+      ),
+    ],
     oversizedFiles: [oversizedPath],
   });
   expect(readBytes.value).toBeLessThanOrEqual(LIMIT + 1);
@@ -72,17 +81,21 @@ it("follows a symlinked definition file", async () => {
   const languages = join(root, "Ghidra/Processors/link/data/languages");
   await mkdir(languages, { recursive: true });
   const source = join(root, "source.xml");
-  await writeFile(
-    source,
-    '<language_definitions><language id="link:LE:32:default"/></language_definitions>',
-  );
+  const document =
+    '<language_definitions><language id="link:LE:32:default"/></language_definitions>';
+  await writeFile(source, document);
   await symlink(source, join(languages, "link.ldefs"));
   const catalog = await readGhidraLanguageCatalog(
     root,
     new ArtifactResourceScope(),
   );
+  // The entry names the link the installation lists, not its target.
   expect(catalog.definitions).toEqual([
-    { id: "link:LE:32:default", compilerSpecIds: [] },
+    catalogLanguage(
+      "link:LE:32:default",
+      join(languages, "link.ldefs"),
+      document,
+    ),
   ]);
 });
 

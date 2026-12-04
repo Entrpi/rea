@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { ArtifactResourceScope } from "../../../src/resources/ArtifactResourceScope.js";
 import { readGhidraLanguageCatalog } from "../../../src/ghidra/GhidraLanguageCatalog.js";
+import { catalogLanguage } from "../../fixtures/ghidraLanguageCatalog.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 const xml = `<language_definitions>
@@ -24,35 +25,35 @@ it("reads independent unsigned, UTF-8 BOM and UTF-16 BOM definitions together", 
   const { root, directory } = await languageDirectory();
   const named = (id: string) =>
     xml.replace("toy:LE:32:default", `${id}:LE:32:default`);
-  await writeFile(
-    join(directory, "plain.ldefs"),
-    Buffer.from(named("unsigned")),
-  );
-  await writeFile(
-    join(directory, "utf8.ldefs"),
-    Buffer.concat([
+  const files = {
+    "plain.ldefs": Buffer.from(named("unsigned")),
+    "utf8.ldefs": Buffer.concat([
       Buffer.from([0xef, 0xbb, 0xbf]),
       Buffer.from('<?xml version="1.0" encoding="UTF-8"?>' + named("utf8")),
     ]),
-  );
-  await writeFile(
-    join(directory, "wide.ldefs"),
-    Buffer.concat([
+    "wide.ldefs": Buffer.concat([
       Buffer.from([0xff, 0xfe]),
       Buffer.from(
         '<?xml version="1.0" encoding="UTF-16"?>' + named("utf16"),
         "utf16le",
       ),
     ]),
-  );
+  };
+  for (const [name, bytes] of Object.entries(files))
+    await writeFile(join(directory, name), bytes);
+  // Each digest covers its file's bytes, byte-order mark included.
+  const entry = (id: string, name: keyof typeof files) =>
+    catalogLanguage(`${id}:LE:32:default`, join(directory, name), files[name], [
+      { id: "default", spec: null },
+    ]);
   const catalog = await readGhidraLanguageCatalog(
     root,
     new ArtifactResourceScope(),
   );
   expect(catalog.definitions).toEqual([
-    { id: "unsigned:LE:32:default", compilerSpecIds: ["default"] },
-    { id: "utf8:LE:32:default", compilerSpecIds: ["default"] },
-    { id: "utf16:LE:32:default", compilerSpecIds: ["default"] },
+    entry("unsigned", "plain.ldefs"),
+    entry("utf8", "utf8.ldefs"),
+    entry("utf16", "wide.ldefs"),
   ]);
 });
 

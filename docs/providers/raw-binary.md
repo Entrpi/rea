@@ -7,7 +7,9 @@ REA admits a headerless executable when the caller supplies the CPU family and
 the address where file offset 0 should be mapped. That interpretation is not
 inferred from a `.bin` suffix or from unrecognized bytes. ARM M-profile images
 can also name their profile and take their entry from the vector table; see
-[ARM M-profile images](#arm-m-profile-images).
+[ARM M-profile images](#arm-m-profile-images). Images for a processor that no
+`architecture` describes can name a Ghidra language instead; see
+[Provider languages](#provider-languages).
 
 ## Open and inspect
 
@@ -86,7 +88,7 @@ observations are retained with `mismatch`, even when the source hashes agree.
 
 Hopper and IDA refuse raw-binary targets. Windows Ghidra P0 admits native PE
 applications/DLLs and explicitly selected raw 6502 images. Other raw CPU families
-remain outside the Windows boundary. Native path admission, private DACLs, Job
+and provider languages remain outside the Windows boundary. Native path admission, private DACLs, Job
 Object ownership, immutable snapshots, and the no-mutation policy still apply.
 
 ## ARM M-profile images
@@ -136,11 +138,12 @@ code is decoded with the ARMv7-M instruction set, and `armv8-m.main` code with
 the ARMv8.1-M one.
 
 - `base_address` maps file offset 0 at its own address, and `entry_point` must
-  then lie inside the mapped image. It is required with `architecture_variant`
-  and refused without it, the one lane whose verifier covers a separate base. A
-  dump records neither its load address nor where Reset is, and mapping it at
-  the entry would put a vector table at Reset; a code fragment that starts at
-  its entry passes that address as `base_address`.
+  then lie inside the mapped image. It is required with `architecture_variant`;
+  without a variant, only `provider_language` admits it. Those are the lanes
+  whose verifiers cover a separate base. A dump records neither its load
+  address nor where Reset is, and mapping it at the entry would put a vector
+  table at Reset; a code fragment that starts at its entry passes that address
+  as `base_address`.
 - Without `entry_point`, REA reads the vector table at `vector_table_address`, or
   at `base_address` when that is omitted. Word 1 is the Reset handler with bit 0
   set for Thumb state. The vector value is observed, and the entry is derived by
@@ -233,6 +236,141 @@ a snapshot that an earlier REA release saved is refused after an upgrade, with
 or without these inputs. Open the target again and save a fresh snapshot. A
 snapshot of a load that uses these inputs also has a different analysis profile,
 so REA versions without these inputs cannot replay it.
+
+## Provider languages
+
+Some raw images use a processor that no `architecture` describes, such as
+SuperH-4, the 6809, or a processor that a community SLEIGH module adds to
+Ghidra. For these images, name the Ghidra language directly:
+
+```bash
+rea inspect /absolute/path/to/firmware.bin --target-format raw-binary --ghidra-language-id SuperH4:LE:32:default --ghidra-compiler-spec-id default --base-address 0x8c000000 --entry-point 0x8c000010 --provider ghidra --json
+```
+
+```json
+{
+  "name": "open_binary",
+  "arguments": {
+    "path": "/absolute/path/to/firmware.bin",
+    "format": "raw-binary",
+    "provider_language": {
+      "provider": "ghidra",
+      "language_id": "SuperH4:LE:32:default",
+      "compiler_spec_id": "default"
+    },
+    "base_address": "0x8c000000",
+    "entry_point": "0x8c000010",
+    "provider_id": "ghidra"
+  }
+}
+```
+
+This is an expert override. REA checks that the language exists and that the
+image fits it, but REA does not verify that the language decodes the image
+correctly. Results say so: the target summary reports `architecture: null` and
+`provider_language` with `verification: "unverified"`, and every result
+carries a limitation that says so. In an MCP session, results link the
+retained session-context Evidence that states it, as for other session-wide
+Ghidra limitations.
+
+- `provider_language` replaces `architecture` and `architecture_variant`. REA
+  refuses either input beside it.
+- `provider_id` must select the provider that `provider_language` names.
+  Automatic selection refuses it. On the CLI, `--ghidra-language-id` and
+  `--ghidra-compiler-spec-id` together are the Ghidra `provider_language`, and
+  `--provider ghidra` is still required.
+- `entry_point` is required. `base_address` can map file offset 0 at its own
+  address; the entry must then lie inside the mapped image.
+  `vector_table_address` applies only with `architecture_variant`.
+- REA does not check entry alignment. The language's decoder decides whether
+  the code at the entry decodes; if it does not, the import fails.
+- Ghidra imports the file without its processor-defined labels, and the load
+  image requires the seeded entry to be the only external entry.
+- `REA_GHIDRA_LANGUAGE_ID` still does not apply to raw targets: the language
+  belongs to one target, not to the process.
+- Windows Ghidra P0 does not admit provider languages.
+
+Before Ghidra starts, REA reads the installation's language catalog: the
+`.ldefs` files in `Ghidra/Processors` and `Ghidra/Extensions`. REA refuses the
+request unless all of these are true:
+
+- Exactly one `.ldefs` entry defines the language ID, and the entry declares
+  the compiler spec. REA reads every `.ldefs` file up to 4 MiB; a larger one is
+  not examined and could define the same ID, so REA refuses the request.
+- The `.sla`, `.pspec` and `.cspec` files that the entry names exist beside its
+  `.ldefs` file. REA refuses a missing `.sla`, because Ghidra would compile it
+  into its installation when it loads the language.
+
+REA writes nothing to the installation, but Ghidra 12.2 does when the analysis
+user can write it. Loading a language leaves an empty `<language>.sla.lock` file
+beside its `.sla`. Ghidra also recompiles, in place, a `.sla` that is older than
+its `.slaspec` or an included `.sinc` file, or that has an older format version.
+REA then refuses the request, because the `.sla` no longer matches the digest it
+committed. Make the installation read-only to the analysis user to prevent both:
+Ghidra then neither locks nor compiles there.
+
+- The mapped image fits in the address size that the entry declares (`size`).
+
+These are `load_selection_rejected` refusals. A catalog refusal names
+`provider_language` in `details.field`; an image that does not fit names no
+field, because the language or the base may be the wrong one.
+
+Ghidra starts with the first analysis call. After it imports the file and
+before analysis, REA's preparation script refuses the import unless all of
+these are true, and a refused import fails that call:
+
+- The language that Ghidra loaded resolves to the same `.ldefs`, `.sla`,
+  `.pspec` and `.cspec` bytes that REA read. When Ghidra can write a stale or
+  old-format `.sla`, Ghidra recompiles it as it loads the language. The bytes
+  then differ, so the import is refused, and the next open reads the new
+  definition.
+- The language's default address space is byte-addressed and has the declared
+  size.
+- The default address space is the language's only loaded memory space.
+
+So REA's claims for a provider language are limited to byte-addressed,
+single-space targets. Of the 177 languages that Ghidra 12.2 lists, deprecated ones excluded, 128 meet
+these conditions. The count was taken on Ghidra 12.1.4; 12.2 lists the same
+languages, and the only definitions it changes (AARCH64, PowerPC and x86)
+declare the same address spaces. The others include Harvard processors such as
+AVR8, 8051 (open 8051 code with `architecture: "8051"` instead) and PIC;
+processors with a second loaded space, such as Z80 and 8085 (`io`), RISC-V
+(`csreg`) and V850 (`sysreg`); and languages whose default space differs from
+their declared size, such as x86 real mode and M16C.
+
+`npm run verify:ghidra:provider-language` checks this lane against real Ghidra
+12.2; see [testing](../development/testing.md).
+
+### Identity of a provider language
+
+A community module can change in place under the same language ID. So a
+provider-language load is identified by the language ID, the compiler spec,
+and the SHA-256 digests of the four definition files:
+
+| File    | Source                                             |
+| ------- | -------------------------------------------------- |
+| `ldefs` | the .ldefs document that declares the language     |
+| `sla`   | the compiled SLEIGH file that slafile names        |
+| `pspec` | the processor spec that processorspec names        |
+| `cspec` | the compiler spec that the selected compiler names |
+
+- Session and snapshot identity: `raw_load` `version: 2` adds
+  `provider_language`, with `provider`, `language_id` and `compiler_spec_id`.
+  Every other load keeps `version: 1`, which has no `provider_language`, so REA
+  versions that read only `version: 1` refuse these snapshots.
+- The analysis profile commits `language_selection:
+  "caller-provider-language"` and `language_definition` (`version: 1`): the
+  declared address size and, for each file, its path in the installation and
+  its SHA-256.
+- Coordinate identity (`function_coordinate_context`) is keyed by the base, as
+  for a variant load, so every entry of one image compares, and adds the four
+  digests, because a changed decoder can move function boundaries under the
+  same ID.
+
+A change to any of the four files changes the analysis profile. Sessions,
+snapshots and function coordinates from the old definition then do not match
+the new one. The load image is the `segments` shape (`version: 1`) with
+`architecture: null`.
 
 ## NMOS 6502
 
@@ -332,9 +470,10 @@ There is no source-owned `verify:ghidra:8051` lane yet.
   [`inspect_firmware_architecture_candidates`](../guides/firmware/firmware-architecture-candidates.md)
   to inspect ranked CPU, endianness, and Cortex-M base-address candidates
   offline first.
-- Big-endian ARM is unsupported; m68k and 8051 are the big-endian families.
-  `architecture_variant` names only the ARM M profiles; no other processor of a
-  family, such as the 65C02 or ColdFire, can be selected.
+- Big-endian ARM is not a family; m68k and 8051 are the big-endian families.
+  `architecture_variant` names only the ARM M profiles, so other processors of a
+  family, such as the 65C02 or ColdFire, have no family or variant. A provider
+  language can select a Ghidra language for them, unverified.
 - An M-profile load maps one segment: the file at its base. SRAM, peripheral and
   system blocks are not created, and only the Reset vector is read. Ghidra's
   processor-defined vector labels are not applied, so other vectors are neither
