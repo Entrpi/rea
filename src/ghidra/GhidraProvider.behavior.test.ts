@@ -96,7 +96,10 @@ import {
 import { parseConfig } from "../config/parseConfig.js";
 import { runtimeAnalysisConfig } from "../config/runtimeAnalysisSettings.js";
 import { AnalysisSettings } from "../application/AnalysisSettings.js";
-import type { BinaryTarget } from "../domain/binaryTargetTypes.js";
+import type {
+  BinaryTarget,
+  XtensaElfMetadata,
+} from "../domain/binaryTargetTypes.js";
 import { parseExecutableHeader } from "../domain/binaryTarget.js";
 import {
   ARM_ELF_HEADER,
@@ -649,7 +652,7 @@ describe("Ghidra Xtensa ELF support", () => {
         ...parsed.value.xtensa,
         abi: { status: "declared", abi: "windowed" },
         literals: { status: "declared", literals: "pc-relative" },
-      },
+      } satisfies XtensaElfMetadata,
     };
     const ghidra = provider();
     expect(ghidra.inspectTargetSupport(target)).toMatchObject({
