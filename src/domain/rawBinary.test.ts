@@ -8,7 +8,7 @@ import {
   admitRawBinary,
   isLegacyRawLoad,
   rawLoadIdentity,
-  rawLoadIdentitySchema,
+  rawLoadIdentityV1Schema,
   parseRawBinaryEntryPoint,
   rawBinarySelectionError,
   type LoadSelectionIssue,
@@ -903,7 +903,8 @@ describe("raw load identity", () => {
     "armv8.1-m.main",
   ])("keeps the persisted variant name %s readable in snapshots", (name) => {
     expect(
-      rawLoadIdentitySchema.shape.architecture_variant.safeParse(name).success,
+      rawLoadIdentityV1Schema.shape.architecture_variant.safeParse(name)
+        .success,
     ).toBe(true);
   });
 
