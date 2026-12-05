@@ -1040,7 +1040,6 @@ export const ghidraHeadlessArguments = (
     (options.psp === true ||
       options.dosMz === true ||
       options.dosCom !== undefined ||
-      options.elfImageBase !== undefined ||
       options.mipsSoftFloat === true ||
       options.riscvCallingConvention !== undefined ||
       options.riscvLoadPreparation !== undefined ||
